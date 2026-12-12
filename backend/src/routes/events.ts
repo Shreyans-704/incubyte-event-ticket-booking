@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import type Database from 'better-sqlite3';
 import { parseOr400 } from '../utils/validate';
-import { conflict } from '../utils/httpError';
+import { badRequest, conflict } from '../utils/httpError';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 
 export interface EventRow {
@@ -45,6 +45,16 @@ const eventInputSchema = z.object({
   path: ['eventCode'],
 });
 
+const searchQuerySchema = z.object({
+  name: z.string().trim().max(200).optional(),
+  venue: z.string().trim().max(200).optional(),
+  category: z.string().trim().max(100).optional(),
+  dateFrom: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'dateFrom must be a valid date').optional(),
+  dateTo: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'dateTo must be a valid date').optional(),
+  minPrice: z.coerce.number().min(0).optional(),
+  maxPrice: z.coerce.number().min(0).optional(),
+});
+
 export function eventsRouter(db: Database.Database) {
   const router = Router();
   const adminOnly = [requireAuth(db), requireAdmin];
@@ -75,6 +85,38 @@ export function eventsRouter(db: Database.Database) {
         );
       const row = db.prepare('SELECT * FROM events WHERE id = ?').get(info.lastInsertRowid) as EventRow;
       res.status(201).json(serializeEvent(row));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/events/search?name=&venue=&category=&dateFrom=&dateTo=&minPrice=&maxPrice=
+  // Unlike the dashboard list, search looks at every event, so a started
+  // event can still be found (its Book button is disabled in the UI and
+  // the booking endpoint rejects it).
+  router.get('/search', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const q = parseOr400(searchQuerySchema, req.query);
+      if (q.minPrice !== undefined && q.maxPrice !== undefined && q.minPrice > q.maxPrice) {
+        throw badRequest('minPrice cannot be greater than maxPrice');
+      }
+      if (q.dateFrom && q.dateTo && q.dateFrom > q.dateTo) {
+        throw badRequest('dateFrom cannot be after dateTo');
+      }
+      const where: string[] = [];
+      const params: Record<string, unknown> = {};
+      // LIKE with %...% gives the partial, case-insensitive match users
+      // expect from a search box (SQLite LIKE is case-insensitive for ASCII).
+      if (q.name) { where.push('name LIKE @name'); params.name = `%${q.name}%`; }
+      if (q.venue) { where.push('venue LIKE @venue'); params.venue = `%${q.venue}%`; }
+      if (q.category) { where.push('category LIKE @category'); params.category = `%${q.category}%`; }
+      if (q.dateFrom) { where.push('starts_at >= @dateFrom'); params.dateFrom = new Date(q.dateFrom).toISOString(); }
+      if (q.dateTo) { where.push('starts_at <= @dateTo'); params.dateTo = new Date(q.dateTo).toISOString(); }
+      if (q.minPrice !== undefined) { where.push('price_paise >= @minPrice'); params.minPrice = Math.round(q.minPrice * 100); }
+      if (q.maxPrice !== undefined) { where.push('price_paise <= @maxPrice'); params.maxPrice = Math.round(q.maxPrice * 100); }
+      const sql = `SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY starts_at ASC`;
+      const rows = db.prepare(sql).all(params) as EventRow[];
+      res.json(rows.map(serializeEvent));
     } catch (err) {
       next(err);
     }
