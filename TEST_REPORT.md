@@ -1,6 +1,8 @@
 # Test Report
 
-Run on 12 December 2026, Node v24, from a clean checkout of this repo.
+Latest verified run: **12 December 2026**, Node.js **v24.22.1**, npm **10.9.4**.
+
+This report records the automated test results, backend coverage, production build check, and live local smoke test for the Event Ticket Booking System.
 
 ## How to run
 
@@ -52,8 +54,27 @@ Frontend tests:
 - `MyBookings.test.tsx` — listing with cancel where cancellable, no cancel button on cancelled bookings, empty state
 - `AdminPanel.test.tsx` — event list actions, new-event form submission with parsed numbers, edit flow
 
-## Build and smoke checks (also run 12 Dec 2026)
+## Build and live local smoke checks
 
+Also verified on 12 December 2026:
+
+- `npm test` — **65 tests passed, 0 failed** (47 backend + 18 frontend).
+- `npm run test:coverage` — backend coverage **96.35% statements/lines, 91.09% branches, 100% functions**.
 - `npm run build` — backend TypeScript compiles; frontend `tsc -b && vite build` succeeds.
-- Live smoke test against a seeded temp database: admin and user login, list 6 seeded events, book 2 tickets (total ₹998), my bookings, cancel, double-cancel correctly returns 409, search by category + price, admin create event, duplicate code returns 409, normal user creating an event returns 403. All behaved as expected.
-- Screenshots in `docs/screenshots/` were captured from the real built frontend with the demo seed data.
+- Backend started locally on `http://localhost:4000`; `GET /api/health` returned `200 {"status":"ok"}`.
+- Frontend started locally on `http://localhost:5173` and returned HTTP 200.
+- Seed script created the demo admin, demo user, and 6 sample events.
+- Admin login (`admin@demo.com`) and user login (`user@demo.com`) both returned HTTP 200 with the correct roles.
+- Event listing returned the 6 seeded upcoming events.
+- Booking 2 tickets for Indie Music Night returned HTTP 201, total price ₹998, and reduced available seats from 120 to 118.
+- My bookings returned the new booking for the logged-in user.
+- Cancellation returned HTTP 200 and restored available seats from 118 to 120.
+- A second cancellation attempt correctly returned HTTP 409: “This booking has already been cancelled.”
+- Category search returned HTTP 200.
+- A normal user attempting to create an event correctly received HTTP 403.
+- Creating an event with an existing event code correctly returned HTTP 409 with a clear duplicate-code message.
+- Screenshots in `docs/screenshots/` were captured from the real frontend with the demo seed data.
+
+## Conclusion
+
+All automated tests pass, the production build succeeds, and the complete local flow — seed, login, browse, book, view bookings, cancel, and reject invalid actions — works as expected.

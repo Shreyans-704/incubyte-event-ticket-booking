@@ -1,6 +1,18 @@
 # Event Ticket Booking System
 
-A full-stack event ticket booking app built for the Incubyte Software Craftsperson assessment (TDD Kata).
+**Incubyte Software Craftsperson Assessment — TDD Kata**
+
+A full-stack event ticket booking application built test-first with TypeScript, Express, React, Tailwind CSS, and SQLite.
+
+| Area | Result |
+| --- | --- |
+| Backend API | 11 REST endpoints with JWT authentication and role-based access |
+| Frontend | Responsive React application for users and admins |
+| Automated tests | **65 passing** — 47 backend and 18 frontend |
+| Backend coverage | **96.35% lines, 91.09% branches, 100% functions** |
+| Development approach | Red → Green → Refactor, visible in the commit history |
+
+Full test details are available in [TEST_REPORT.md](TEST_REPORT.md).
 
 Users can register, browse upcoming events, search and filter them, book tickets, and cancel their own bookings. Admins manage events and seat counts. The interesting part is not the screens — it is the rules underneath: seats can never be oversold, a cancelled booking returns its seats exactly once, event codes stay unique, and nobody can cancel someone else's booking. Those rules are covered by tests that were written before the code (see the commit history — every feature has a red commit, then a green one).
 
@@ -15,6 +27,33 @@ Users can register, browse upcoming events, search and filter them, book tickets
 The UI is responsive too:
 
 <img src="docs/screenshots/05-mobile-dashboard.png" alt="Mobile dashboard" width="320" />
+
+## What is included
+
+- User registration and login with JWT authentication
+- Admin-only event creation, editing, deletion, and seat management
+- Upcoming-event dashboard with search and filters
+- Ticket booking with server-side validation and atomic seat updates
+- Personal booking history and owner-only cancellation
+- SQLite database with seed data and demo accounts
+- Backend and frontend automated tests
+- Responsive UI for desktop and mobile
+
+## How the system fits together
+
+```text
+React + Tailwind frontend
+          |
+          | REST API over HTTP, JWT in Authorization header
+          v
+Express + TypeScript backend
+          |
+          | validation, role checks, business rules, transactions
+          v
+SQLite database (users, events, bookings)
+```
+
+The frontend improves the experience by disabling invalid actions, but it is never trusted. Every important rule is checked again on the server.
 
 ## Tech stack
 
@@ -100,6 +139,22 @@ Example event:
 - **Cancellation** — only the owner, only before the event starts, and only once. It also runs in a transaction so seats are returned exactly once, never twice.
 - **Auth** — passwords are bcrypt-hashed, JWTs expire (7 days by default), and the server reloads the user from the database on every request so role changes take effect immediately.
 
+## Assessment requirements covered
+
+| Requirement | Implementation |
+| --- | --- |
+| RESTful backend API | Express routes for auth, events, search, booking, add-seats, my bookings, and cancellation |
+| Frontend application | React + TypeScript + Tailwind single-page application |
+| Real database | SQLite database file through better-sqlite3, with a repeatable seed script |
+| Authentication | Registration, login, bcrypt password hashing, and expiring JWTs |
+| Admin controls | Only admins can create, update, delete events, or add seats |
+| Unique event code | Checked in the API and protected by a database `UNIQUE` constraint |
+| Booking rules | Valid whole-number ticket counts, available-seat checks, and no booking after event start |
+| Cancellation rules | Owner-only, before event start, and seats returned exactly once |
+| Automated tests | 65 tests covering business rules, permissions, validation, UI states, and seed data |
+| TDD process | Failing-test commits followed by implementation commits throughout the history |
+| AI transparency | AI usage documented below, in commit messages, and in the `prompts/` folder |
+
 ## Tests
 
 ```bash
@@ -107,7 +162,15 @@ npm test                  # backend + frontend, from the repo root
 npm run test:coverage     # backend coverage report
 ```
 
-Latest results (12 Dec 2026): **47 backend tests + 18 frontend tests, all passing.** Backend coverage: **96.35% statements/lines, 91.09% branches, 100% functions.** Full details in [TEST_REPORT.md](TEST_REPORT.md).
+Latest verified run: **12 December 2026, Node.js v24.22.1**.
+
+| Suite | Test files | Tests | Result |
+| --- | ---: | ---: | --- |
+| Backend | 9 | 47 | All passing |
+| Frontend | 5 | 18 | All passing |
+| **Total** | **14** | **65** | **All passing** |
+
+Backend coverage: **96.35% statements/lines, 91.09% branches, 100% functions.** The production build and a live local smoke test of login, event listing, booking, cancellation, double-cancellation rejection, search, admin permissions, and duplicate event-code handling were also verified. Full details are in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Project structure
 
