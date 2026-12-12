@@ -199,5 +199,26 @@ export function eventsRouter(db: Database.Database) {
     }
   });
 
+  // POST /api/events/:id/add-seats (admin)
+  router.post('/:id/add-seats', ...adminOnly, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = getEventOr404(req.params.id);
+      const { seats } = parseOr400(
+        z.object({
+          seats: z.number({ invalid_type_error: 'Seats must be a whole number' })
+            .int('Seats must be a whole number')
+            .min(1, 'You must add at least 1 seat'),
+        }),
+        req.body,
+      );
+      db.prepare('UPDATE events SET seats_available = seats_available + ? WHERE id = ?')
+        .run(seats, existing.id);
+      const row = db.prepare('SELECT * FROM events WHERE id = ?').get(existing.id) as EventRow;
+      res.json(serializeEvent(row));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
