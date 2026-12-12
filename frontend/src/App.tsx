@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, session } from './api/client';
 import { AuthForm } from './components/AuthForm';
 import { EventCard } from './components/EventCard';
-import type { EventItem, User } from './types';
+import { BookingModal } from './components/BookingModal';
+import { MyBookings } from './components/MyBookings';
+import { SearchBar, SearchFilters } from './components/SearchBar';
+import type { Booking, EventItem, User } from './types';
 
 type View = 'events' | 'bookings' | 'admin';
 
@@ -14,6 +17,12 @@ export default function App() {
   const [error, setError] = useState('');
   const [showAuth, setShowAuth] = useState(false);
   const [notice, setNotice] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [bookingEvent, setBookingEvent] = useState<EventItem | null>(null);
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
@@ -35,7 +44,63 @@ export default function App() {
       setShowAuth(true);
       return;
     }
-    setNotice(`Booking for ${event.name} - choose your tickets next.`);
+    setBookingError('');
+    setBookingEvent(event);
+  }
+
+  async function confirmBooking(tickets: number) {
+    if (!bookingEvent) return;
+    setBookingBusy(true);
+    setBookingError('');
+    try {
+      const booking = await api.bookEvent(bookingEvent.id, tickets);
+      setBookingEvent(null);
+      setNotice(`Booked ${booking.tickets} ticket(s) for ${bookingEvent.name}. See My Bookings for details.`);
+      await loadEvents();
+    } catch (err) {
+      setBookingError(err instanceof Error ? err.message : 'Booking failed');
+    } finally {
+      setBookingBusy(false);
+    }
+  }
+
+  async function handleSearch(filters: SearchFilters) {
+    setLoading(true);
+    setError('');
+    try {
+      setEvents(await api.searchEvents(filters));
+      setSearching(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Search failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const loadBookings = useCallback(async () => {
+    setBookingsLoading(true);
+    try {
+      setBookings(await api.myBookings());
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not load bookings');
+    } finally {
+      setBookingsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === 'bookings' && user) loadBookings();
+  }, [view, user, loadBookings]);
+
+  async function handleCancel(booking: Booking) {
+    try {
+      await api.cancelBooking(booking.id);
+      setNotice('Booking cancelled. The seats have been released.');
+      await loadBookings();
+      await loadEvents();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Cancellation failed');
+    }
   }
 
   function logout() {
@@ -97,8 +162,9 @@ export default function App() {
 
         {view === 'events' && (
           <>
-            <h2 className="mb-1 text-2xl font-bold">Upcoming events</h2>
+            <h2 className="mb-1 text-2xl font-bold">{searching ? 'Search results' : 'Upcoming events'}</h2>
             <p className="mb-6 text-sm text-stone-500">Soonest first. Sold-out events stay visible so you can see what you missed.</p>
+            <SearchBar onSearch={handleSearch} onClear={() => { setSearching(false); loadEvents(); }} />
             {loading && <p className="text-stone-500">Loading events...</p>}
             {error && (
               <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -108,7 +174,7 @@ export default function App() {
             )}
             {!loading && !error && events.length === 0 && (
               <p className="rounded-lg bg-white px-4 py-8 text-center text-stone-500">
-                No upcoming events right now. Check back soon.
+                {searching ? 'No events match your search. Try widening the filters.' : 'No upcoming events right now. Check back soon.'}
               </p>
             )}
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -119,10 +185,28 @@ export default function App() {
           </>
         )}
 
-        {view !== 'events' && (
-          <p className="text-stone-500">This section is being built next.</p>
+        {view === 'bookings' && (
+          <>
+            <h2 className="mb-1 text-2xl font-bold">My bookings</h2>
+            <p className="mb-6 text-sm text-stone-500">Cancel any confirmed booking before the event starts and the seats go back on sale.</p>
+            <MyBookings bookings={bookings} loading={bookingsLoading} onCancel={handleCancel} />
+          </>
+        )}
+
+        {view === 'admin' && (
+          <p className="text-stone-500">Admin panel is being built next.</p>
         )}
       </main>
+
+      {bookingEvent && (
+        <BookingModal
+          event={bookingEvent}
+          busy={bookingBusy}
+          error={bookingError}
+          onClose={() => setBookingEvent(null)}
+          onConfirm={confirmBooking}
+        />
+      )}
 
       {showAuth && (
         <AuthForm

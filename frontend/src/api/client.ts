@@ -1,4 +1,5 @@
-import type { AuthResponse, EventItem } from '../types';
+import type { AuthResponse, Booking, EventItem } from '../types';
+import type { SearchFilters } from '../components/SearchBar';
 
 const TOKEN_KEY = 'ticket-booking-token';
 const USER_KEY = 'ticket-booking-user';
@@ -40,4 +41,18 @@ export const api = {
       method: 'POST', body: JSON.stringify({ email, password }),
     }),
   getEvents: () => request<EventItem[]>('/api/events'),
+  searchEvents: (filters: SearchFilters) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value.trim()) params.set(key, value.trim());
+    }
+    return request<EventItem[]>(`/api/events/search?${params.toString()}`);
+  },
+  bookEvent: (eventId: number, tickets: number) =>
+    request<Booking>(`/api/events/${eventId}/book`, {
+      method: 'POST', body: JSON.stringify({ tickets }),
+    }),
+  myBookings: () => request<Booking[]>('/api/bookings/me'),
+  cancelBooking: (bookingId: number) =>
+    request<Booking>(`/api/bookings/${bookingId}/cancel`, { method: 'POST' }),
 };
