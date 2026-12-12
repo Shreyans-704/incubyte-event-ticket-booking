@@ -92,11 +92,36 @@ export function myBookingsRouter(db: Database.Database) {
   const router = Router();
 
   // GET /api/bookings/me - only the logged-in user's own bookings.
+  // One JOIN instead of a query per booking to fetch its event (N+1).
   router.get('/me', requireAuth(db), (req: Request, res: Response) => {
     const rows = db
-      .prepare('SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC, id DESC')
-      .all(req.user!.id) as BookingRow[];
-    res.json(rows.map((row) => serializeBooking(db, row)));
+      .prepare(
+        `SELECT b.*, e.code AS ev_code, e.name AS ev_name, e.venue AS ev_venue,
+                e.category AS ev_category, e.starts_at AS ev_starts_at,
+                e.price_paise AS ev_price_paise, e.seats_available AS ev_seats_available
+         FROM bookings b JOIN events e ON e.id = b.event_id
+         WHERE b.user_id = ? ORDER BY b.created_at DESC, b.id DESC`,
+      )
+      .all(req.user!.id) as Array<BookingRow & Record<string, unknown>>;
+    res.json(rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      eventId: row.event_id,
+      event: serializeEvent({
+        id: row.event_id,
+        code: row.ev_code as string,
+        name: row.ev_name as string,
+        venue: row.ev_venue as string,
+        category: row.ev_category as string,
+        starts_at: row.ev_starts_at as string,
+        price_paise: row.ev_price_paise as number,
+        seats_available: row.ev_seats_available as number,
+      }),
+      tickets: row.tickets,
+      totalPrice: row.total_price_paise / 100,
+      bookingDateTime: row.created_at,
+      status: row.status,
+    })));
   });
 
   // POST /api/bookings/:id/cancel - owner only, before the event starts.
