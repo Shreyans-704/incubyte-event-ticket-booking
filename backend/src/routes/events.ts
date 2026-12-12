@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import type Database from 'better-sqlite3';
 import { parseOr400 } from '../utils/validate';
-import { badRequest, conflict } from '../utils/httpError';
+import { badRequest, conflict, notFound } from '../utils/httpError';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 
 export interface EventRow {
@@ -43,6 +43,17 @@ const eventInputSchema = z.object({
 }).refine((v) => Boolean(v.eventCode || v.code), {
   message: 'eventCode is required',
   path: ['eventCode'],
+});
+
+const eventUpdateSchema = z.object({
+  eventCode: z.string().trim().min(1).max(50).optional(),
+  code: z.string().trim().min(1).max(50).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  venue: z.string().trim().min(1).max(200).optional(),
+  category: z.string().trim().min(1).max(100).optional(),
+  dateTime: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'dateTime must be a valid date/time').optional(),
+  ticketPrice: z.number().min(0, 'Ticket price cannot be negative').optional(),
+  seatsAvailable: z.number().int('Seats must be a whole number').min(0, 'Seats cannot be negative').optional(),
 });
 
 const searchQuerySchema = z.object({
@@ -128,6 +139,64 @@ export function eventsRouter(db: Database.Database) {
       .prepare('SELECT * FROM events WHERE starts_at > ? ORDER BY starts_at ASC')
       .all(new Date().toISOString()) as EventRow[];
     res.json(rows.map(serializeEvent));
+  });
+
+  const getEventOr404 = (rawId: string): EventRow => {
+    const id = Number(rawId);
+    if (!Number.isInteger(id) || id <= 0) throw notFound('Event not found');
+    const row = db.prepare('SELECT * FROM events WHERE id = ?').get(id) as EventRow | undefined;
+    if (!row) throw notFound('Event not found');
+    return row;
+  };
+
+  // PUT /api/events/:id (admin) - partial update; omitted fields keep
+  // their current values, so the admin form can send only what changed.
+  router.put('/:id', ...adminOnly, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = getEventOr404(req.params.id);
+      const input = parseOr400(eventUpdateSchema, req.body);
+      const code = input.eventCode || input.code || existing.code;
+      if (code !== existing.code) {
+        const duplicate = db.prepare('SELECT id FROM events WHERE code = ? AND id != ?').get(code, existing.id);
+        if (duplicate) throw conflict(`Event code "${code}" is already in use. Please choose a different code.`);
+      }
+      db.prepare(
+        `UPDATE events SET code = ?, name = ?, venue = ?, category = ?,
+         starts_at = ?, price_paise = ?, seats_available = ? WHERE id = ?`,
+      ).run(
+        code,
+        input.name ?? existing.name,
+        input.venue ?? existing.venue,
+        input.category ?? existing.category,
+        input.dateTime ? new Date(input.dateTime).toISOString() : existing.starts_at,
+        input.ticketPrice !== undefined ? Math.round(input.ticketPrice * 100) : existing.price_paise,
+        input.seatsAvailable ?? existing.seats_available,
+        existing.id,
+      );
+      const row = db.prepare('SELECT * FROM events WHERE id = ?').get(existing.id) as EventRow;
+      res.json(serializeEvent(row));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // DELETE /api/events/:id (admin)
+  router.delete('/:id', ...adminOnly, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = getEventOr404(req.params.id);
+      // Deleting an event people hold confirmed tickets for would silently
+      // erase their bookings, so refuse and let the admin sort it out first.
+      const confirmed = db
+        .prepare("SELECT COUNT(*) AS n FROM bookings WHERE event_id = ? AND status = 'confirmed'")
+        .get(existing.id) as { n: number };
+      if (confirmed.n > 0) {
+        throw conflict('This event has confirmed bookings and cannot be deleted.');
+      }
+      db.prepare('DELETE FROM events WHERE id = ?').run(existing.id);
+      res.json({ message: 'Event deleted' });
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;
