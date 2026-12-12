@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import type Database from 'better-sqlite3';
 import { parseOr400 } from '../utils/validate';
-import { conflict, notFound } from '../utils/httpError';
+import { conflict, forbidden, notFound } from '../utils/httpError';
 import { requireAuth } from '../middleware/auth';
 import { EventRow, serializeEvent } from './events';
 
@@ -97,6 +97,41 @@ export function myBookingsRouter(db: Database.Database) {
       .prepare('SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC, id DESC')
       .all(req.user!.id) as BookingRow[];
     res.json(rows.map((row) => serializeBooking(db, row)));
+  });
+
+  // POST /api/bookings/:id/cancel - owner only, before the event starts.
+  router.post('/:id/cancel', requireAuth(db), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const bookingId = Number(req.params.id);
+      if (!Number.isInteger(bookingId) || bookingId <= 0) throw notFound('Booking not found');
+
+      // Same transaction reasoning as booking: marking the booking
+      // cancelled and returning its seats must happen together, and the
+      // status check inside the transaction is what stops a double
+      // cancel from returning the seats twice.
+      const cancel = db.transaction((): BookingRow => {
+        const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId) as BookingRow | undefined;
+        if (!booking) throw notFound('Booking not found');
+        if (booking.user_id !== req.user!.id) {
+          throw forbidden('You can only cancel your own bookings.');
+        }
+        if (booking.status === 'cancelled') {
+          throw conflict('This booking has already been cancelled.');
+        }
+        const event = db.prepare('SELECT * FROM events WHERE id = ?').get(booking.event_id) as EventRow | undefined;
+        if (event && new Date(event.starts_at).getTime() <= Date.now()) {
+          throw conflict('This event has already started, so the booking can no longer be cancelled.');
+        }
+        db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").run(bookingId);
+        db.prepare('UPDATE events SET seats_available = seats_available + ? WHERE id = ?')
+          .run(booking.tickets, booking.event_id);
+        return db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId) as BookingRow;
+      });
+
+      res.json(serializeBooking(db, cancel()));
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;
