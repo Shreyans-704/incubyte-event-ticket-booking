@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/test-setup.ts","./src/types.ts","./src/utils.test.ts","./src/utils.ts","./src/api/client.ts","./src/components/AuthForm.tsx","./src/components/EventCard.test.tsx","./src/components/EventCard.tsx","./vite.config.ts"],"version":"5.9.3"}
