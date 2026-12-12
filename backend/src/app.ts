@@ -2,6 +2,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import type Database from 'better-sqlite3';
 import { HttpError } from './utils/httpError';
+import { authRouter } from './routes/auth';
 
 export function createApp(db: Database.Database) {
   const app = express();
@@ -12,6 +13,8 @@ export function createApp(db: Database.Database) {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok' });
   });
+
+  app.use('/api/auth', authRouter(db));
 
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Route not found' });
