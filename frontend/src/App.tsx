@@ -5,6 +5,7 @@ import { EventCard } from './components/EventCard';
 import { BookingModal } from './components/BookingModal';
 import { MyBookings } from './components/MyBookings';
 import { SearchBar, SearchFilters } from './components/SearchBar';
+import { AdminPanel, EventInput } from './components/AdminPanel';
 import type { Booking, EventItem, User } from './types';
 
 type View = 'events' | 'bookings' | 'admin';
@@ -103,6 +104,17 @@ export default function App() {
     }
   }
 
+  async function adminAction(action: () => Promise<unknown>, success: string) {
+    try {
+      await action();
+      setNotice(success);
+      setSearching(false);
+      await loadEvents();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Something went wrong');
+    }
+  }
+
   function logout() {
     session.clear();
     setUser(null);
@@ -193,8 +205,22 @@ export default function App() {
           </>
         )}
 
-        {view === 'admin' && (
-          <p className="text-stone-500">Admin panel is being built next.</p>
+        {view === 'admin' && user?.role === 'admin' && (
+          <>
+            <h2 className="mb-1 text-2xl font-bold">Admin</h2>
+            <p className="mb-6 text-sm text-stone-500">Add, edit and delete events, and top up seats when a venue releases more.</p>
+            <AdminPanel
+              events={events}
+              onCreate={(input: EventInput) => adminAction(() => api.createEvent(input), `Event "${input.name}" created.`)}
+              onUpdate={(id, input) => adminAction(() => api.updateEvent(id, input), `Event "${input.name}" updated.`)}
+              onDelete={(event) => {
+                if (window.confirm(`Delete "${event.name}"? This cannot be undone.`)) {
+                  adminAction(() => api.deleteEvent(event.id), `Event "${event.name}" deleted.`);
+                }
+              }}
+              onAddSeats={(id, seats) => adminAction(() => api.addSeats(id, seats), `Added ${seats} seat(s).`)}
+            />
+          </>
         )}
       </main>
 

@@ -1,5 +1,6 @@
 import type { AuthResponse, Booking, EventItem } from '../types';
 import type { SearchFilters } from '../components/SearchBar';
+import type { EventInput } from '../components/AdminPanel';
 
 const TOKEN_KEY = 'ticket-booking-token';
 const USER_KEY = 'ticket-booking-user';
@@ -55,4 +56,14 @@ export const api = {
   myBookings: () => request<Booking[]>('/api/bookings/me'),
   cancelBooking: (bookingId: number) =>
     request<Booking>(`/api/bookings/${bookingId}/cancel`, { method: 'POST' }),
+  createEvent: (input: EventInput) =>
+    request<EventItem>('/api/events', { method: 'POST', body: JSON.stringify(input) }),
+  updateEvent: (id: number, input: EventInput) =>
+    request<EventItem>(`/api/events/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+  deleteEvent: (id: number) =>
+    request<{ message: string }>(`/api/events/${id}`, { method: 'DELETE' }),
+  addSeats: (id: number, seats: number) =>
+    request<EventItem>(`/api/events/${id}/add-seats`, {
+      method: 'POST', body: JSON.stringify({ seats }),
+    }),
 };
